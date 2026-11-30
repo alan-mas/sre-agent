@@ -21,8 +21,11 @@ from sre_agent.tools.summaries import summarize_container_spec
 SATURATION_PCT = 90
 
 
-def _pct(used: int | None, total: int | None) -> int | None:
-    return round(100 * used / total) if used is not None and total else None
+def _pct(used: int | None, total: int | str | None) -> int | None:
+    # total may be "unset" (no request): there is no percentage of a missing request
+    if isinstance(used, int) and isinstance(total, int) and total:
+        return round(100 * used / total)
+    return None
 
 
 def pod_usage(namespace: str) -> list[dict[str, Any]]:

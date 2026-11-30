@@ -116,12 +116,23 @@ def _probe(probe: V1Probe | None) -> str | None:
 
 
 def _resources(container: Any) -> dict[str, Any]:
+    """Requests and limits; a missing request is reported as "unset", never dropped.
+
+    The scheduler and the HPA read requests, so "no request" is a finding the agent must see; dropping the key would
+    look the same as "not reported". A missing limit is common and stays omitted. Like the API server does for Pods
+    (not for pod templates), a missing request defaults to the limit, so templates and live pods report the same value.
+    """
     res = container.resources
     req, lim = (res.requests or {}) if res else {}, (res.limits or {}) if res else {}
+
+    def request(key: str) -> str | None:
+        return req.get(key) if req.get(key) is not None else lim.get(key)
+
+    cpu_req, mem_req = request("cpu"), request("memory")
     return {
-        "cpu_req_m": cpu_millicores(req.get("cpu")),
+        "cpu_req_m": cpu_millicores(cpu_req) if cpu_req is not None else "unset",
         "cpu_lim_m": cpu_millicores(lim.get("cpu")),
-        "mem_req_mi": mem_mib(req.get("memory")),
+        "mem_req_mi": mem_mib(mem_req) if mem_req is not None else "unset",
         "mem_lim_mi": mem_mib(lim.get("memory")),
     }
 

@@ -188,3 +188,55 @@ def test_waiting_message_reaches_describe_and_image_pull_rows_only():
     assert "waiting_message" not in summarize_pod(
         crash, NOW
     )  # generic text: snapshot stays compact
+
+
+def _container(requests: dict | None = None, limits: dict | None = None) -> V1Container:
+    from kubernetes.client import V1ResourceRequirements
+
+    res = (
+        V1ResourceRequirements(requests=requests, limits=limits)
+        if (requests or limits)
+        else None
+    )
+    return V1Container(name="api", image="app:1", resources=res)
+
+
+def test_missing_requests_are_reported_as_unset_not_dropped():
+    from sre_agent.tools.summaries import summarize_container_spec
+
+    spec = summarize_container_spec(_container())
+    assert spec["cpu_req_m"] == "unset" and spec["mem_req_mi"] == "unset"
+    assert (
+        "cpu_lim_m" not in spec and "mem_lim_mi" not in spec
+    )  # a missing limit stays omitted
+
+
+def test_set_requests_are_numbers():
+    from sre_agent.tools.summaries import summarize_container_spec
+
+    spec = summarize_container_spec(
+        _container({"cpu": "250m", "memory": "128Mi"}, {"memory": "256Mi"})
+    )
+    assert (
+        spec["cpu_req_m"] == 250
+        and spec["mem_req_mi"] == 128
+        and spec["mem_lim_mi"] == 256
+    )
+
+
+def test_limits_only_request_defaults_to_the_limit_like_the_api_server():
+    from sre_agent.tools.summaries import summarize_container_spec
+
+    spec = summarize_container_spec(
+        _container(limits={"cpu": "500m", "memory": "256Mi"})
+    )
+    assert spec["cpu_req_m"] == 500 and spec["mem_req_mi"] == 256
+
+
+def test_pct_of_an_unset_request_is_none_not_an_error():
+    from sre_agent.tools.metrics import _pct
+
+    assert _pct(120, "unset") is None
+    assert _pct(None, 100) is None
+    assert _pct(50, 0) is None
+    assert _pct(50, 200) == 25
