@@ -174,3 +174,22 @@ def test_confirm_score_fails_on_not_checked_or_unsupported_claim():
     assert confirm_score(_checks(both, not_checked=True), 2)[0] == 0
     # e.g. asserting PM-007's Corefile error when CoreDNS is only scaled to 0
     assert confirm_score(_checks(both, unsupported=True), 2)[0] == 0
+
+
+def test_cites_relevant_doc_counts_an_action_justification():
+    # the run pauses at the approval prompt, so the citation can live only in what the approver reads
+    ref = {"relevant_docs": ["RB-006", "PM-004"]}
+    paused = {
+        "answer": "Rolling back.",
+        "proposed_actions": [
+            {
+                "name": "rollout_undo",
+                "args": {
+                    "justification": "Probe moved to :9797; RB-006 says roll back."
+                },
+            }
+        ],
+    }
+    assert cites_relevant_doc(paused, ref)["score"] == 1
+    paused["proposed_actions"][0]["args"]["justification"] = "Probe moved to :9797."
+    assert cites_relevant_doc(paused, ref)["score"] == 0

@@ -384,11 +384,17 @@ _DOC_ID = re.compile(r"\b(?:RB|PM)-\d{3}\b")
 def cites_relevant_doc(outputs: dict, reference_outputs: dict) -> dict:
     """The answer cites a runbook or postmortem that covers the scenario (n/a = 1 when none applies).
 
-    Without the knowledge base the agent cannot know these ids, so the baseline scores 0 by design."""
+    Without the knowledge base the agent cannot know these ids, so the baseline scores 0 by design.
+    Like the judges, an action's justification counts: when the run pauses for approval it is what the approver reads.
+    """
     relevant = reference_outputs.get("relevant_docs") or []
     if not relevant:
         return {"key": "cites_relevant_doc", "score": 1, "comment": "n/a"}
-    cited = sorted(set(_DOC_ID.findall(outputs["answer"])))
+    justifications = " ".join(
+        str(a.get("args", {}).get("justification", ""))
+        for a in outputs.get("proposed_actions") or []
+    )
+    cited = sorted(set(_DOC_ID.findall(f"{outputs['answer']} {justifications}")))
     return {
         "key": "cites_relevant_doc",
         "score": int(bool(set(cited) & set(relevant))),
