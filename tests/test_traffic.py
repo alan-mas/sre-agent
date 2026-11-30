@@ -179,7 +179,7 @@ def test_netpol_names_the_pods_a_rule_allows():
     row = summarize_netpol(policy, pods)
     assert row["selected_pods"] == ["inventory-1"]
     assert row["ingress_denied_pods"] == [
-        {"pod": "storefront-1", "labels": "app=storefront"}
+        {"labels": "app=storefront", "pods": 1, "example": "storefront-1"}
     ]
     assert row["ingress"] == [
         {"from": ["pods(role=checkout)"], "ports": ["TCP/9898"], "matching_pods": []}
@@ -201,3 +201,36 @@ def test_netpol_denied_pods_are_skipped_when_peers_leave_the_namespace():
         "spec": {"podSelector": {}, "ingress": [{"from": [{"namespaceSelector": {}}]}]},
     }
     assert "ingress_denied_pods" not in summarize_netpol(policy, {"p": {}})
+
+
+def _checkout_only_policy() -> dict:
+    return {
+        "metadata": META,
+        "spec": {
+            "podSelector": {"matchLabels": {"app": "inventory-api"}},
+            "policyTypes": ["Ingress"],
+            "ingress": [
+                {"from": [{"podSelector": {"matchLabels": {"role": "checkout"}}}]}
+            ],
+        },
+    }
+
+
+def test_netpol_denied_pods_are_grouped_by_workload_ignoring_revision_labels():
+    pods = {
+        "inventory-1": {"app": "inventory-api"},
+        "orders-a1": {"app": "orders-api", "pod-template-hash": "a"},
+        "orders-a2": {"app": "orders-api", "pod-template-hash": "a"},
+        "orders-b1": {"app": "orders-api", "pod-template-hash": "b"},
+    }
+    row = summarize_netpol(_checkout_only_policy(), pods)
+    assert row["ingress_denied_pods"] == [
+        {"labels": "app=orders-api", "pods": 3, "example": "orders-a1"}
+    ]
+
+
+def test_netpol_denied_pods_say_when_truncated_instead_of_dropping_silently():
+    pods = {"inventory-1": {"app": "inventory-api"}}
+    pods |= {f"w{i:02d}-1": {"app": f"w{i:02d}"} for i in range(13)}
+    denied = summarize_netpol(_checkout_only_policy(), pods)["ingress_denied_pods"]
+    assert len(denied) == 11 and denied[-1] == {"truncated": "+3 more workloads"}

@@ -25,6 +25,8 @@ from sre_agent.k8s_client import (
 
 MSG_CHARS = 200
 MAX_PODS = 10
+# Set per ReplicaSet/revision, not per workload: ignored when grouping pods into workloads.
+_REVISION_LABELS = {"pod-template-hash", "controller-revision-hash"}
 _serialize = client.ApiClient().sanitize_for_serialization
 
 
@@ -326,8 +328,11 @@ def summarize_netpol(policy: dict, pods: dict[str, dict]) -> dict[str, Any]:
 def _denied_local_pods(
     spec: dict, selected: list[str], pods: dict[str, dict]
 ) -> list[dict] | None:
-    """Pods of the namespace that may NOT reach the selected pods, with their labels (the evidence for "why not").
+    """Pods of the namespace that may NOT reach the selected pods, grouped by labels (the evidence for "why not").
 
+    Pods of one workload share labels, so each group is one workload: its labels, pod count and one example pod.
+    Never truncated silently: past MAX_PODS groups a last row says how many were left out, so a missing workload
+    is not read as "allowed".
     Only computed when every ingress peer is a same-namespace pod selector; with "any", ipBlock or namespace
     peers the answer depends on objects outside this namespace, so it is left to the reader."""
     if "Ingress" not in (spec.get("policyTypes") or ["Ingress"]):
@@ -338,11 +343,21 @@ def _denied_local_pods(
     ):
         return None
     allowed = [p["podSelector"] for p in peers]
-    return [
-        {"pod": n, "labels": _selector_text({"matchLabels": lb})}
-        for n, lb in sorted(pods.items())
-        if n not in selected and not any(selects(s, lb) for s in allowed)
-    ][:MAX_PODS]
+    groups: dict[str, list[str]] = {}
+    for name, labels in sorted(pods.items()):
+        if name in selected or any(selects(s, labels) for s in allowed):
+            continue
+        stable = {k: v for k, v in labels.items() if k not in _REVISION_LABELS}
+        groups.setdefault(_selector_text({"matchLabels": stable}), []).append(name)
+    rows: list[dict] = [
+        {"labels": lb, "pods": len(names), "example": names[0]}
+        for lb, names in groups.items()
+    ]
+    if len(rows) > MAX_PODS:
+        rows = rows[:MAX_PODS] + [
+            {"truncated": f"+{len(rows) - MAX_PODS} more workloads"}
+        ]
+    return rows
 
 
 @tool(parse_docstring=True)
