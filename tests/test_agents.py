@@ -42,6 +42,16 @@ def test_rag_prompt_extends_lean_prompt():
     assert "guidance, not evidence" in prompts.INCIDENT_COMMANDER_RAG
 
 
+def test_rag_prompt_asks_for_doc_ids_in_evidence_and_lean_prompts_do_not():
+    # str.replace is a silent no-op when the anchor text drifts: this pins that both edits applied
+    evidence = prompts.INCIDENT_COMMANDER_RAG.split("**Evidence**")[1].split(
+        "**Next steps**"
+    )[0]
+    assert "RB-xxx, PM-xxx" in evidence
+    assert "even when the cause already looks clear" in prompts.INCIDENT_COMMANDER_RAG
+    assert "RB-xxx" not in prompts.INCIDENT_COMMANDER + prompts.SINGLE_AGENT
+
+
 def test_runbook_analyst_has_no_cluster_or_write_tools():
     names = {t.name for t in KNOWLEDGE_TOOLS}
     assert names == {"search_runbooks", "get_document"}

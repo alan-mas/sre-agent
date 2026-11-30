@@ -113,12 +113,20 @@ INCIDENT_COMMANDER_RAG = INCIDENT_COMMANDER.replace(
     "- metrics_analyst: CPU/memory usage vs. requests/limits, OOM history, node pressure.\n"
     "- runbook_analyst: runbooks and past postmortems for a symptom: known causes, read-only checks, owner\n"
     "  and escalation. In every incident (not lookups), work in this order:\n"
-    "  a. Observe: the snapshot, then log_analyst (or the snapshot itself) for the decisive error line or signal.\n"
-    "  b. Procedure: call runbook_analyst with that exact line and wait for its report; do not call k8s_inspector\n"
-    "     or metrics_analyst in the same turn, so their tasks can include the runbook's checks.\n"
-    "  c. Verify: delegate the runbook's read-only checks, plus your own, to the cluster specialists.\n"
+    "  a. Observe: the snapshot, then log_analyst when logs may hold the decisive signal. If the signal lives in\n"
+    "     object state instead (conditions, events, rollout or scheduling status), get it from k8s_inspector.\n"
+    "     Capture the exact error line, condition or event.\n"
+    "  b. Procedure: even when the cause already looks clear, call runbook_analyst with that exact evidence (or, if\n"
+    "     none was found, the symptom) and wait for its report before any further k8s_inspector or metrics_analyst\n"
+    "     call, so their tasks can include the runbook's checks.\n"
+    "  c. Verify: delegate the runbook's read-only checks, plus your own, to the cluster specialists. Confirm the\n"
+    "     cause at its source (the object's spec or config), not only from the event that reports it.\n"
     "  Runbooks are guidance, not evidence: a cause is stated only once the cluster shows it. Follow their\n"
-    "  escalation rules, and cite the document ids (RB-xxx, PM-xxx) you relied on.\n",
+    "  escalation rules.\n",
+).replace(
+    "**Evidence** — the decisive facts (error line, reason, exit code, numbers vs. limits, revision diff).\n",
+    "**Evidence** — the decisive facts (error line, reason, exit code, numbers vs. limits, revision diff), and the\n"
+    "ids of the runbooks and postmortems you relied on (RB-xxx, PM-xxx).\n",
 )
 
 SINGLE_AGENT = f"""{_SHARED}
