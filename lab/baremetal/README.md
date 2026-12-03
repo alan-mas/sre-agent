@@ -67,6 +67,61 @@ flowchart LR
   MS -. replaces .- MADD
 ```
 
+## Networking: four layers
+
+Each layer has its own address range and its own owner. Lower layers carry the
+traffic of the layers above them.
+
+```mermaid
+flowchart TB
+  subgraph L4["4 · External access — MetalLB (192.168.104.200-220)"]
+    LB(["LoadBalancer IP<br/>192.168.104.200"])
+  end
+  subgraph L3["3 · Service network — kube-proxy, iptables (10.96.0.0/12)"]
+    SVC["Service smoke<br/>ClusterIP 10.106.44.140"]
+  end
+  subgraph L2["2 · Pod network — Calico CNI (10.244.0.0/16)"]
+    PA["pod on bm-w1<br/>10.244.a.x"]
+    PB["pod on bm-w2<br/>10.244.b.y"]
+  end
+  subgraph L1["1 · Node network — Lima user-v2, like a VPC (192.168.104.0/24)"]
+    N0["bm-cp<br/>192.168.104.1"]
+    N1["bm-w1<br/>192.168.104.3"]
+    N2["bm-w2<br/>192.168.104.4"]
+  end
+  LB -- "MetalLB maps the IP to the Service" --> SVC
+  SVC -- "kube-proxy picks a pod" --> PA
+  SVC --> PB
+  PA <-. "Calico routes pod-to-pod<br/>across nodes" .-> PB
+  N1 -- "kubeadm join / kubelet<br/>to API :6443" --> N0
+  N2 --> N0
+  L2 -. "rides on" .-> L1
+```
+
+| Layer | Range | Who owns it | Managed-cloud equivalent |
+|---|---|---|---|
+| 1 · Nodes | `192.168.104.0/24` | Lima (virtual switch) | VPC subnets |
+| 2 · Pods | `10.244.0.0/16` | Calico (CNI) | VPC CNI (pods get VPC IPs) |
+| 3 · Services | `10.96.0.0/12` (kubeadm default) | kube-proxy, installed by kubeadm | same, kube-proxy add-on |
+| 4 · External | `192.168.104.200-220` | MetalLB | ELB / NLB |
+
+Life of one request (the smoke test: `curl http://192.168.104.200` from
+`bm-cp`):
+
+```mermaid
+sequenceDiagram
+  participant C as curl on bm-cp
+  participant W as bm-w1 (MetalLB speaker)
+  participant KP as kube-proxy rules on bm-w1
+  participant P as nginx pod (10.244.x.x)
+  C->>W: ARP "who has 192.168.104.200?"
+  W-->>C: "I do" (L2 announcement)
+  C->>KP: TCP :80 to 192.168.104.200
+  KP->>P: DNAT to a pod IP (Service endpoints)
+  Note over KP,P: if the pod lives on another node,<br/>Calico routes it over the node network
+  P-->>C: HTTP 200
+```
+
 ## How `make bm-up` builds it
 
 ```mermaid
