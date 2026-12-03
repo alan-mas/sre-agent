@@ -13,6 +13,85 @@ Calico, MetalLB).
 | MetalLB v0.16 in L2 mode (`192.168.104.200-220`) | the cloud load balancer behind `type: LoadBalancer` |
 | metrics-server | the managed metrics add-on (HPA, `kubectl top`) |
 
+## Architecture
+
+What runs where. The Mac hosts three Lima VMs on one virtual network; each VM
+is a Kubernetes node running containerd.
+
+```mermaid
+flowchart TB
+  subgraph MAC["macOS host (Apple silicon)"]
+    KCTL["kubectl / make<br/>KUBECONFIG=lab/baremetal/.kubeconfig"]
+    FWD["Lima port forward<br/>127.0.0.1:6443"]
+    subgraph NET["Lima user-v2 network 192.168.104.0/24"]
+      subgraph CP["VM bm-cp 192.168.104.1 (control plane)"]
+        API["kube-apiserver"]
+        ETCD[("etcd<br/>cluster state")]
+        SCHED["scheduler +<br/>controller-manager"]
+        KL0["kubelet + containerd"]
+      end
+      subgraph W1["VM bm-w1 192.168.104.3 (worker)"]
+        KL1["kubelet + containerd"]
+        P1["app pods"]
+      end
+      subgraph W2["VM bm-w2 192.168.104.4 (worker)"]
+        KL2["kubelet + containerd"]
+        P2["app pods"]
+      end
+      LBIP(["MetalLB IP pool<br/>192.168.104.200-220"])
+    end
+  end
+  KCTL --> FWD --> API
+  API --> ETCD
+  SCHED --> API
+  KL0 & KL1 & KL2 --> API
+  LBIP -. "ARP: this IP is me" .-> W1
+```
+
+Cluster add-ons, and the managed-cloud piece each one replaces:
+
+```mermaid
+flowchart LR
+  subgraph ADDONS["Add-ons installed by make bm-platform"]
+    CAL["Calico v3.33<br/>CNI: pod IPs 10.244.0.0/16<br/>+ NetworkPolicy"]
+    MLB["MetalLB v0.16 L2<br/>IPs for type LoadBalancer"]
+    MS["metrics-server<br/>kubectl top, HPA"]
+  end
+  subgraph EKS["What EKS gave you"]
+    VPCCNI["VPC CNI"]
+    ELB["ELB / NLB"]
+    MADD["managed metrics add-on"]
+  end
+  CAL -. replaces .- VPCCNI
+  MLB -. replaces .- ELB
+  MS -. replaces .- MADD
+```
+
+## How `make bm-up` builds it
+
+```mermaid
+flowchart TD
+  A["make bm-up"] --> B["bm-vms<br/>limactl create/start x3"]
+  B --> C["provision.sh in each VM<br/>swap off, kernel modules,<br/>containerd (systemd cgroups),<br/>kubeadm/kubelet/kubectl 1.35 held"]
+  C --> D["bm-init<br/>kubeadm init on bm-cp:<br/>CA + certs, etcd, API server;<br/>copy admin kubeconfig to host"]
+  D --> E["bm-join<br/>kubeadm token create<br/>then kubeadm join on bm-w1, bm-w2"]
+  E --> F["bm-platform<br/>Calico CRDs, operator, Installation CR<br/>then nodes become Ready"]
+  F --> G["metrics-server, MetalLB<br/>+ IPAddressPool / L2Advertisement"]
+  G --> H["bm-status<br/>3 nodes Ready"]
+```
+
+Tools and what each one does:
+
+| Tool | Runs on | Role |
+|---|---|---|
+| Lima (`limactl`) | Mac | creates the Ubuntu VMs (Apple Virtualization.framework) and their shared network |
+| `provision.sh` | each VM | prepares the OS: swap off, `br_netfilter`, containerd, Kubernetes packages |
+| containerd | each VM | pulls images and runs containers; the kubelet drives it |
+| kubeadm | each VM | `init` builds the control plane, `join` adds nodes, `upgrade` moves versions |
+| kubelet | each VM | node agent: starts the pods the API server assigns |
+| kubectl | Mac | talks to the API server through the forwarded port |
+| Calico, MetalLB, metrics-server | in the cluster | network, load balancing, metrics (see above) |
+
 ## Requirements
 
 - macOS on Apple silicon with [Lima](https://lima-vm.io) (`brew install lima`).
@@ -33,6 +112,16 @@ The VMs share Lima's `user-v2` network (`192.168.104.0/24`); the API server is
 reached from the host through Lima's port forward on `127.0.0.1:6443`. MetalLB
 addresses are reachable from the VMs, not from the host:
 `limactl shell bm-cp -- curl http://192.168.104.200`.
+
+## Roadmap (planned, not built yet)
+
+```mermaid
+flowchart LR
+  NOW["Built: kubeadm 1.35<br/>Calico, MetalLB"] --> D2["Day-2 drills<br/>upgrade 1.35 to 1.36,<br/>etcd snapshot/restore,<br/>cert renewal, drain with PDB"]
+  D2 --> FAIL["Failure drills<br/>expired cert, NotReady node,<br/>unreachable LB IP, full disk"]
+  FAIL --> DS["LangSmith bare-metal infra pass<br/>(langchain-ai/terraform modules/baremetal):<br/>Envoy Gateway, Postgres x2,<br/>Redis, RustFS; budget gate first"]
+  DS -. "needs a license" .-> APP["LangSmith app<br/>(Helm pass)"]
+```
 
 ## Notes
 
