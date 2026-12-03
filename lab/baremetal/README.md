@@ -70,32 +70,28 @@ flowchart LR
 ## Networking: four layers
 
 Each layer has its own address range and its own owner. Lower layers carry the
-traffic of the layers above them.
+traffic of the layers above them. Workers reach the API server on the node
+network (`bm-cp:6443`), which is how `kubeadm join` works.
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 30, "nodeSpacing": 20}}}%%
 flowchart TB
-  subgraph L4["4 · External access — MetalLB (192.168.104.200-220)"]
-    LB(["LoadBalancer IP<br/>192.168.104.200"])
+  subgraph L4["4 · External — MetalLB (192.168.104.200-220)"]
+    LB(["LoadBalancer IP 192.168.104.200"])
   end
-  subgraph L3["3 · Service network — kube-proxy, iptables (10.96.0.0/12)"]
-    SVC["Service smoke<br/>ClusterIP 10.106.44.140"]
+  subgraph L3["3 · Services — kube-proxy (10.96.0.0/12)"]
+    SVC["Service smoke · ClusterIP 10.106.44.140"]
   end
-  subgraph L2["2 · Pod network — Calico CNI (10.244.0.0/16)"]
-    PA["pod on bm-w1<br/>10.244.a.x"]
-    PB["pod on bm-w2<br/>10.244.b.y"]
+  subgraph L2["2 · Pods — Calico CNI (10.244.0.0/16)"]
+    PA["pod on bm-w1 · 10.244.a.x"] <-. Calico .-> PB["pod on bm-w2 · 10.244.b.y"]
   end
-  subgraph L1["1 · Node network — Lima user-v2, like a VPC (192.168.104.0/24)"]
-    N0["bm-cp<br/>192.168.104.1"]
-    N1["bm-w1<br/>192.168.104.3"]
-    N2["bm-w2<br/>192.168.104.4"]
+  subgraph L1["1 · Nodes — Lima user-v2, like a VPC (192.168.104.0/24)"]
+    direction LR
+    N0["bm-cp · .1 · API :6443"] ~~~ N1["bm-w1 · .3"] ~~~ N2["bm-w2 · .4"]
   end
-  LB -- "MetalLB maps the IP to the Service" --> SVC
-  SVC -- "kube-proxy picks a pod" --> PA
-  SVC --> PB
-  PA <-. "Calico routes pod-to-pod<br/>across nodes" .-> PB
-  N1 -- "kubeadm join / kubelet<br/>to API :6443" --> N0
-  N2 --> N0
-  L2 -. "rides on" .-> L1
+  LB -- MetalLB --> SVC
+  SVC -- kube-proxy --> PA & PB
+  L2 -. rides on .-> L1
 ```
 
 | Layer | Range | Who owns it | Managed-cloud equivalent |
