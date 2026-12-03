@@ -118,6 +118,7 @@ src/sre_agent/
 ├── budget.py      # monthly spend guard
 └── llm.py         # single model factory
 lab/               # the system under test, no API keys: kind cluster (make lab-up), Gateway API, healthy app, failure scenarios
+lab/baremetal/     # self-managed K8s day-2 lab: kubeadm + Calico + MetalLB on Lima VMs (make bm-up)
 infra/             # cluster scripts, RBAC, alert payloads, Slack manifest
 docs/              # decisions, scenarios, demo
 ```

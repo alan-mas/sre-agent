@@ -7,6 +7,7 @@ KCFG_OP := infra/rbac/generated/kubeconfig-agent-operator
 SCENARIOS := crashloop oomkilled imagepullbackoff pending cpu-hog hpa-no-requests netpol-deny route-backend
 
 include lab/lab.mk
+include lab/baremetal/bm.mk
 
 .PHONY: help cluster-up cluster-stop cluster-delete demo rbac kubeconfig rbac-check scenarios $(addprefix scenario-,$(SCENARIOS)) scenario-bad-rollout scenarios-clean status test test-unit dev budget alert-bad-rollout alert-crashloop alert-oomkilled slack postmortem hooks
 
